@@ -57,5 +57,3 @@ Only passengers should report while the vehicle is moving. Do not stop on the hi
 
 Also planned: photo reports and checking of reports.
 
-## Credits
-Maps by Google Maps Platform, or Leaflet with map data © OpenStreetMap contributors. Built with help from AI (Claude).
