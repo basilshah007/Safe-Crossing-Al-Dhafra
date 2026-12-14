@@ -29,6 +29,15 @@ A single web page (HTML and JavaScript) using Google Maps when a key is added, o
 ## Run it
 Host `index.html` on any HTTPS site, such as GitHub Pages: repository **Settings > Pages > Deploy from a branch > main / root**. Without the Google Sheet link, reports stay on one phone. See [SETUP.md](SETUP.md) to share them.
 
+### Quickest way, about 2 minutes (Netlify)
+1. On your computer, make a new folder called `safe-crossing`.
+2. Put the latest `index.html` inside it.
+3. Go to [app.netlify.com/drop](https://app.netlify.com/drop) and sign in with a free account.
+4. Drag the folder onto the page.
+5. Netlify shows a link starting with `https://`. Open that link, not the file.
+
+Opening `index.html` directly from your computer blocks the street map (error 403).
+
 ## Current limits
 - Early prototype. We have not measured any reduction in animal deaths.
 - Reports are not verified, and there are no photos yet.
@@ -57,3 +66,5 @@ Only passengers should report while the vehicle is moving. Do not stop on the hi
 
 Also planned: photo reports and checking of reports.
 
+## Credits
+Maps by Google Maps Platform, or Leaflet with map data © OpenStreetMap contributors. Built with help from AI (Claude).
