@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Safe Crossing Al Dhafra</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,Tahoma,sans-serif;background:#f7f2e8;color:#2b2116}
+header{background:#6b4423;color:#fff;padding:12px 16px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+h1{font-size:19px;margin:0}
+main{max-width:640px;margin:auto;padding:12px 16px 40px}
+button,select,input{font:inherit;border-radius:10px;border:1px solid #b9a78c;padding:11px 14px;background:#fff;color:inherit}
+button{cursor:pointer}
+#lang{color:#2b2116}
+.big{width:100%;background:#b3361b;border:0;color:#fff;font-size:21px;font-weight:700;padding:20px;margin:6px 0}
+.alt{width:100%;margin:4px 0}
+.on{background:#1d6b45;color:#fff}
+.card{background:#fff;border:1px solid #e0d3bd;border-radius:12px;padding:14px;margin:10px 0}
+.card select,.card input{width:100%;margin:5px 0}
+#map{height:65vh;min-height:420px;border:3px solid #6b4423;border-radius:12px;margin:10px 0 4px;z-index:0}
+#map.full{position:fixed!important;inset:0;height:auto;margin:0;border:0;border-radius:0;z-index:900}
+.leaflet-tile{filter:contrast(1.25) saturate(1.6)}
+#full{width:100%;margin:0 0 8px}
+#full.open{position:fixed;bottom:24px;left:16px;right:16px;width:auto;z-index:950;box-shadow:0 2px 10px #0006}
+#alert{position:sticky;top:0;z-index:1000;background:#ffd21f;font-weight:700;font-size:20px;text-align:center;padding:16px}
+.stats{display:flex;gap:8px}
+.stats div{flex:1;background:#fff;border-radius:10px;padding:10px;text-align:center;font-size:13px}
+.stats b{display:block;font-size:24px}
+small{color:#6d5c45}
+li{margin:6px 0}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h1 data-t="title"></h1><button id="lang"></button></header>
+<div id="alert" role="alert" hidden></div>
+<main>
+<p data-t="intro"></p>
+<button class="big" id="report" data-t="report"></button>
+<button class="alt" id="pick" data-t="pick"></button>
+<small data-t="safety"></small>
+<div class="card" id="form" hidden>
+  <b data-t="details"></b>
+  <div id="where"></div>
+  <select id="animal"></select>
+  <select id="state"></select>
+  <input id="note" maxlength="200">
+  <button class="big" id="save" data-t="save"></button>
+  <button class="alt" id="cancel" data-t="cancel"></button>
+</div>
+<p id="msg" aria-live="polite"></p>
+<div id="map"></div>
+<button id="full"></button>
+<div class="stats">
+  <div><b id="nReports">0</b><span data-t="reports"></span></div>
+  <div><b id="nSpots">0</b><span data-t="spots"></span></div>
+  <div><b id="nWait">0</b><span data-t="waiting"></span></div>
+</div>
+<button class="alt" id="drive"></button>
+<small data-t="driveNote"></small>
+<div class="card"><b data-t="top"></b><ol id="list"></ol></div>
+<button class="alt" id="csv" data-t="csv"></button>
+<button class="alt" id="demo"></button>
+<p><small id="mode"></small></p>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// Paste your Google Apps Script web app link between the quotes to share reports between phones.
+const SHEET_URL = "";
+// Paste your Google Maps key between the quotes. While empty, OpenStreetMap is used.
+const GOOGLE_KEY = "";
+
+const RADIUS = 500, MIN_REPORTS = 3, WARN_AT = 1000; // metres, reports, metres
+const T = {
+ en:{title:"Safe Crossing Al Dhafra",other_lang:"العربية",intro:"Saw a dead or injured animal on the road? Report it. We warn drivers and show where action is needed.",
+  report:"🐾 I saw one here",pick:"Choose the place on the map instead",safety:"Passengers only while the car is moving. Do not stop on the highway or touch the animal.",
+  details:"Add details",save:"Save report",cancel:"Cancel",note:"Note (optional)",reports:"Reports",spots:"Hotspots",waiting:"Not yet sent",
+  driveOff:"🚗 Start driver alerts",driveOn:"🚗 Driver alerts are ON (tap to stop)",driveNote:"Alerts work only while this page is open and the screen is on.",
+  top:"Worst places",none:"No hotspot yet. A hotspot needs 3 reports within 500 m.",csv:"Download data for authorities (CSV)",
+  demoOff:"Show sample data (demo only)",demoOn:"Hide sample data",sample:"SAMPLE DATA, NOT REAL REPORTS",
+  locating:"Finding your location…",noGps:"Location not available. Allow location, or choose on the map.",tap:"Tap the map where you saw the animal.",
+  got:"Location saved",full:"⛶ Full screen map",close:"✕ Close full screen",saved:"Report saved. Thank you.",warn:"Animal hotspot ahead. Slow down.",away:"m away",count:"reports",
+  shared:"Reports are shared between all users.",local:"Test mode: reports are saved on this phone only.",open:"Open in Google Maps",
+  animals:{fox:"Fox",cat:"Cat",hedgehog:"Hedgehog",hare:"Hare",lizard:"Lizard or reptile",bird:"Bird",dog:"Dog",other:"Other or not sure"},
+  states:{dead:"Dead",injured:"Injured",alive:"Alive near the road"}},
+ ar:{title:"عبور آمن – الظفرة",other_lang:"English",intro:"هل رأيت حيواناً نافقاً أو مصاباً على الطريق؟ أبلغ عنه. ننبّه السائقين ونحدد الأماكن التي تحتاج إلى تدخل.",
+  report:"🐾 رأيت حيواناً هنا",pick:"أو حدد المكان على الخريطة",safety:"الإبلاغ للركاب فقط أثناء سير المركبة. لا تتوقف على الطريق السريع ولا تلمس الحيوان.",
+  details:"أضف التفاصيل",save:"حفظ البلاغ",cancel:"إلغاء",note:"ملاحظة (اختياري)",reports:"البلاغات",spots:"النقاط الخطرة",waiting:"لم تُرسل بعد",
+  driveOff:"🚗 تشغيل تنبيهات السائق",driveOn:"🚗 تنبيهات السائق تعمل (اضغط للإيقاف)",driveNote:"تعمل التنبيهات فقط عندما تكون الصفحة مفتوحة والشاشة مضاءة.",
+  top:"أخطر الأماكن",none:"لا توجد نقطة خطرة بعد. تحتاج النقطة إلى 3 بلاغات ضمن 500 متر.",csv:"تنزيل البيانات للجهات المختصة (CSV)",
+  demoOff:"عرض بيانات تجريبية (للعرض فقط)",demoOn:"إخفاء البيانات التجريبية",sample:"بيانات تجريبية وليست بلاغات حقيقية",
+  locating:"جارٍ تحديد موقعك…",noGps:"تعذر تحديد الموقع. اسمح بالوصول للموقع أو حدده على الخريطة.",tap:"اضغط على الخريطة حيث رأيت الحيوان.",
+  got:"تم تحديد الموقع",full:"⛶ تكبير الخريطة",close:"✕ إغلاق الخريطة الكاملة",saved:"تم حفظ البلاغ. شكراً لك.",warn:"أمامك منطقة عبور حيوانات. خفف السرعة.",away:"متر",count:"بلاغات",
+  shared:"البلاغات مشتركة بين جميع المستخدمين.",local:"وضع الاختبار: البلاغات محفوظة على هذا الهاتف فقط.",open:"افتح في خرائط Google",
+  animals:{fox:"ثعلب",cat:"قط",hedgehog:"قنفذ",hare:"أرنب بري",lizard:"سحلية أو زاحف",bird:"طائر",dog:"كلب",other:"آخر أو غير متأكد"},
+  states:{dead:"نافق",injured:"مصاب",alive:"حي بالقرب من الطريق"}}
+};
+const $ = id => document.getElementById(id);
+const store = {
+  get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}}
+};
+let lang = store.get("lang","en"), mine = store.get("reports",[]), remote = store.get("remote",[]);
+let demo = false, pending = null, picking = false, watch = null, warned = new Set(), audio, syncing = false, fit = true;
+const t = () => T[lang];
+
+// The same few map actions, for Google Maps or the OpenStreetMap backup.
+let map = null;
+const picked = (lat,lng) => { if (picking) openForm(lat,lng,"map"); };
+const popupText = r => `${t().animals[r.animal]||r.animal} · ${t().states[r.state]||r.state} · ${new Date(r.time).toLocaleString()}`;
+const colour = r => r.source==="sample" ? "#5b2a86" : "#d0021b";
+// Paw-shaped map point: four toes and a pad, with a white edge.
+const paw = c => `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36"><g fill="${c}" stroke="#fff" stroke-width="2"><ellipse cx="6" cy="16" rx="4" ry="5"/><ellipse cx="13" cy="8" rx="4" ry="5.5"/><ellipse cx="23" cy="8" rx="4" ry="5.5"/><ellipse cx="30" cy="16" rx="4" ry="5"/><path d="M18 16c5 0 11 8 11 13 0 4-3 5-6 4-2-.6-3-1-5-1s-3 .4-5 1c-3 1-6 0-6-4 0-5 6-13 11-13z"/></g></svg>`;
+function osmMap(){
+  if (map || !window.L) return;
+  $("map").replaceChildren();
+  const m = L.map("map").setView([23.3,53.75],9);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap contributors",maxZoom:19}).addTo(m);
+  const layer = L.layerGroup().addTo(m);
+  m.on("click", e => picked(e.latlng.lat, e.latlng.lng));
+  map = {
+    draw(spots,list){
+      layer.clearLayers();
+      spots.forEach(s=>L.circle([s.lat,s.lng],{radius:RADIUS,color:"#b3361b",weight:4,fillOpacity:.25}).bindPopup(el("b",`${s.n} ${t().count}`)).addTo(layer));
+      list.forEach(r=>L.marker([r.lat,r.lng],{icon:L.divIcon({html:paw(colour(r)),className:"",iconSize:[36,36],iconAnchor:[18,18]})}).bindPopup(el("span",popupText(r))).addTo(layer));
+    },
+    fit(list){ m.fitBounds(list.map(r=>[r.lat,r.lng]),{padding:[30,30],maxZoom:14}); },
+    resize(){ m.invalidateSize(); }
+  };
+}
+function googleMap(){
+  const g = google.maps;
+  $("map").replaceChildren();
+  const m = new g.Map($("map"),{center:{lat:23.3,lng:53.75},zoom:9,mapTypeId:"roadmap",fullscreenControl:false,streetViewControl:false,gestureHandling:"greedy"});
+  const info = new g.InfoWindow(); let shapes = [];
+  m.addListener("click", e => picked(e.latLng.lat(), e.latLng.lng()));
+  map = {
+    draw(spots,list){
+      shapes.forEach(x=>x.setMap(null));
+      shapes = spots.map(s=>new g.Circle({map:m,center:{lat:s.lat,lng:s.lng},radius:RADIUS,strokeColor:"#b3361b",strokeWeight:4,fillColor:"#b3361b",fillOpacity:.25,clickable:false}));
+      list.forEach(r=>{
+        const mk = new g.Marker({map:m,position:{lat:r.lat,lng:r.lng},icon:{url:"data:image/svg+xml;charset=UTF-8,"+encodeURIComponent(paw(colour(r))),anchor:new g.Point(18,18)}});
+        mk.addListener("click",()=>{ info.setContent(el("span",popupText(r))); info.open(m,mk); });
+        shapes.push(mk);
+      });
+    },
+    fit(list){
+      const b = new g.LatLngBounds(); list.forEach(r=>b.extend({lat:r.lat,lng:r.lng}));
+      m.fitBounds(b,30); g.event.addListenerOnce(m,"idle",()=>{ if (m.getZoom()>14) m.setZoom(14); });
+    },
+    resize(){}
+  };
+}
+function loadMap(){
+  if (!GOOGLE_KEY) return osmMap();
+  const backup = () => { map=null; fit=true; osmMap(); draw(); };
+  window.gm_authFailure = backup; // wrong or blocked key
+  window.onGoogle = () => { googleMap(); fit=true; draw(); };
+  const tag = document.createElement("script");
+  tag.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(GOOGLE_KEY)}&callback=onGoogle&loading=async&language=${lang}&region=AE`;
+  tag.onerror = backup;
+  document.head.append(tag);
+}
+
+const metres = (a,b) => {
+  const r = Math.PI/180, x = (b.lng-a.lng)*r*Math.cos((a.lat+b.lat)*r/2), y = (b.lat-a.lat)*r;
+  return Math.hypot(x,y)*6371000;
+};
+function sampleData(){
+  const out=[];
+  [[23.42,53.72,5],[23.26,53.77,4],[23.55,53.70,2]].forEach(([lat,lng,n],s)=>{
+    for(let i=0;i<n;i++) out.push({id:"sample"+s+i,time:new Date().toISOString(),lat:lat+i*.0006,lng:lng+i*.0004,animal:["fox","cat","hedgehog","lizard","hare"][i],state:"dead",note:"",source:"sample"});
+  });
+  return out;
+}
+// Real reports and sample reports are never mixed.
+function all(){
+  if (demo) return sampleData();
+  const m = new Map();
+  [...remote,...mine].forEach(r => m.set(r.id,r));
+  return [...m.values()];
+}
+function hotspots(list){
+  let left = [...list]; const spots=[];
+  while (left.length){
+    let best=[];
+    for (const r of left){ const near = left.filter(o => metres(r,o)<=RADIUS); if (near.length>best.length) best=near; }
+    if (best.length<MIN_REPORTS) break;
+    spots.push({lat:best.reduce((s,r)=>s+r.lat,0)/best.length, lng:best.reduce((s,r)=>s+r.lng,0)/best.length, n:best.length});
+    left = left.filter(r => !best.includes(r));
+  }
+  return spots;
+}
+function el(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
+function draw(){
+  const list = all(), spots = hotspots(list);
+  $("nReports").textContent = list.length;
+  $("nSpots").textContent = spots.length;
+  $("nWait").textContent = SHEET_URL ? mine.filter(r=>!r.sent).length : 0;
+  $("list").replaceChildren();
+  spots.forEach(s=>{
+    const li = el("li", `${s.n} ${t().count} · ${s.lat.toFixed(4)}, ${s.lng.toFixed(4)} `);
+    const a = el("a", t().open); a.href=`https://www.google.com/maps?q=${s.lat},${s.lng}`; a.target="_blank"; a.rel="noopener";
+    li.append(a); $("list").append(li);
+  });
+  if (!spots.length) $("list").append(el("p",t().none));
+  if (map){
+    map.draw(spots,list);
+    if (fit && list.length){ fit=false; map.fit(list); }
+  }
+  $("mode").textContent = demo ? t().sample : SHEET_URL ? t().shared : t().local;
+}
+function words(){
+  document.documentElement.lang=lang; document.documentElement.dir=lang==="ar"?"rtl":"ltr";
+  document.querySelectorAll("[data-t]").forEach(e=>e.textContent=t()[e.dataset.t]);
+  $("lang").textContent=t().other_lang; $("note").placeholder=t().note;
+  for (const [id,set] of [["animal",t().animals],["state",t().states]]){
+    const keep=$(id).value;
+    $(id).replaceChildren(...Object.entries(set).map(([v,n])=>new Option(n,v)));
+    if (keep) $(id).value=keep;
+  }
+  $("drive").textContent = watch===null?t().driveOff:t().driveOn;
+  $("drive").classList.toggle("on",watch!==null);
+  $("demo").textContent = demo?t().demoOn:t().demoOff;
+  $("msg").textContent = "";
+  fullLabel();
+  draw();
+}
+function fullLabel(){ $("full").textContent = $("map").classList.contains("full") ? t().close : t().full; }
+function setFull(on){
+  $("map").classList.toggle("full",on); $("full").classList.toggle("open",on);
+  fullLabel(); map?.resize();
+}
+$("full").onclick = () => setFull(!$("map").classList.contains("full"));
+function openForm(lat,lng,source){
+  setFull(false);
+  picking=false; pending={lat,lng,source,time:new Date().toISOString()};
+  $("where").textContent=`${t().got}: ${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+  $("form").hidden=false; $("msg").textContent=""; $("form").scrollIntoView({block:"nearest"});
+}
+$("report").onclick = () => {
+  if (!navigator.geolocation) return $("msg").textContent=t().noGps;
+  $("msg").textContent=t().locating;
+  // Location is taken at the first tap, so a moving car does not shift it while details are filled in.
+  navigator.geolocation.getCurrentPosition(p=>openForm(p.coords.latitude,p.coords.longitude,"gps"),
+    ()=>$("msg").textContent=t().noGps,{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+};
+$("pick").onclick = () => { if(!map) return; picking=true; demo=false; words(); $("msg").textContent=t().tap; $("map").scrollIntoView(); };
+$("cancel").onclick = () => { pending=null; $("form").hidden=true; };
+$("save").onclick = () => {
+  if (!pending) return;
+  mine.push({...pending,id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),animal:$("animal").value,state:$("state").value,note:$("note").value.trim(),sent:false});
+  store.set("reports",mine); pending=null; $("note").value=""; $("form").hidden=true; demo=false; words();
+  $("msg").textContent=t().saved; sync();
+};
+async function sync(){
+  if (!SHEET_URL || syncing) return;
+  syncing=true;
+  try{
+    for (const r of mine.filter(r=>!r.sent)){
+      const res = await fetch(SHEET_URL,{method:"POST",body:JSON.stringify(r)});
+      if (!(await res.json()).ok) continue;
+      r.sent=true; store.set("reports",mine);
+    }
+    const data = await (await fetch(SHEET_URL)).json();
+    if (Array.isArray(data)){
+      remote = data.filter(r=>Number.isFinite(r.lat)&&Number.isFinite(r.lng));
+      store.set("remote",remote);
+    }
+  }catch(e){ /* no signal: reports stay on the phone and are retried */ }
+  syncing=false; draw();
+}
+function beep(){
+  if (!audio) return;
+  [0,.35,.7].forEach(d=>{const o=audio.createOscillator();o.frequency.value=880;o.connect(audio.destination);o.start(audio.currentTime+d);o.stop(audio.currentTime+d+.2);});
+}
+function check(p){
+  const me={lat:p.coords.latitude,lng:p.coords.longitude};
+  const near = hotspots(all()).map(s=>({s,d:metres(me,s)})).filter(x=>x.d<=WARN_AT).sort((a,b)=>a.d-b.d)[0];
+  $("alert").hidden=!near;
+  if (!near) return warned.clear();
+  $("alert").textContent=`⚠️ ${t().warn} (${Math.round(near.d)} ${t().away})`;
+  const key=near.s.lat.toFixed(3)+near.s.lng.toFixed(3);
+  if (!warned.has(key)){ warned.add(key); beep(); navigator.vibrate?.([300,150,300]); }
+}
+$("drive").onclick = () => {
+  if (watch!==null){ navigator.geolocation.clearWatch(watch); watch=null; $("alert").hidden=true; }
+  else if (navigator.geolocation){
+    const A=window.AudioContext||window.webkitAudioContext; if(A){audio=audio||new A();audio.resume();}
+    warned.clear();
+    watch=navigator.geolocation.watchPosition(check,()=>$("msg").textContent=t().noGps,{enableHighAccuracy:true});
+    navigator.wakeLock?.request("screen").catch(()=>{});
+  }
+  words();
+};
+$("demo").onclick = () => { demo=!demo; fit=true; warned.clear(); words(); };
+$("lang").onclick = () => { lang=lang==="en"?"ar":"en"; store.set("lang",lang); words(); };
+$("csv").onclick = () => {
+  const cols=["time","lat","lng","animal","state","source","note"];
+  const cell=v=>{let s=String(v??"");if(typeof v==="string"&&/^[=+\-@]/.test(s))s="'"+s;return `"${s.replace(/"/g,'""')}"`};
+  const csv=[cols.join(","),...all().map(r=>cols.map(c=>cell(r[c])).join(","))].join("\n");
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob(["﻿"+csv],{type:"text/csv"}));
+  a.download=demo?"SAMPLE-reports.csv":"animal-reports.csv"; a.click();
+};
+addEventListener("online",sync);
+loadMap(); words(); sync(); setInterval(sync,60000);
+</script>
+</body>
+</html>
